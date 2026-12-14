@@ -245,6 +245,21 @@ export default function CampusOperationsBrief({
         </article>
       </div>
 
+      <div className="campus-ops-status-breakdown" aria-label="Community report status totals">
+        <div className="campus-ops-status-total">
+          <span className="campus-ops-status campus-ops-status-working">Working</span>
+          <strong>{summary.byStatus.working}</strong>
+        </div>
+        <div className="campus-ops-status-total">
+          <span className="campus-ops-status campus-ops-status-degraded">Degraded</span>
+          <strong>{summary.byStatus.degraded}</strong>
+        </div>
+        <div className="campus-ops-status-total">
+          <span className="campus-ops-status campus-ops-status-down">Down</span>
+          <strong>{summary.byStatus.down}</strong>
+        </div>
+      </div>
+
       <div className="campus-ops-grid">
         <section className="campus-ops-subpanel" aria-labelledby="campus-connectivity-title">
           <div className="campus-ops-subheading">
