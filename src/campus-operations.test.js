@@ -86,15 +86,19 @@ test('exports structured report and fresh device fields while excluding notes an
   expect(csv).not.toContain('73.7');
   // The 40-minute-old device observation is outside the 15-minute feed.
   expect(csv).not.toContain('Mobile data internet');
-  expect(csv.split('\r\n').length).toBe(3);
+  expect(csv.split('\r\n').filter(Boolean).length).toBe(3);
 });
 
 test('protects exported text from spreadsheet formula injection', () => {
-  const csv = buildOperationsCsv([
+  const directFormula = buildOperationsCsv([
     report({ area: '=HYPERLINK("https://example.invalid","click")' }),
   ], [], NOW);
+  const whitespaceFormula = buildOperationsCsv([
+    report({ area: '  =HYPERLINK("https://example.invalid","click")' }),
+  ], [], NOW);
 
-  expect(csv).toContain('"' + "'=HYPERLINK");
+  expect(directFormula).toContain('"' + "'=HYPERLINK");
+  expect(whitespaceFormula).toContain('"' + "'  =HYPERLINK");
 });
 
 test('formats report age with a non-negative, human-readable label', () => {
