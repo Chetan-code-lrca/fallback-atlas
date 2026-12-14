@@ -11,11 +11,12 @@ const {
 } = require('./report-utils');
 const { validateWifiScanInput, toApiWifiScan } = require('./wifi-scan-utils');
 const { validateConnectivityObservationInput, toApiConnectivityObservation } = require('./connectivity-observation-utils');
+const { authorizeCampus } = require('./campus-auth');
 
 const TABLE_NAME = 'Reports';
-const REPORTS_PARTITION = 'reports';
+const REPORTS_PARTITION = (tenantId) => tenantPartition(tenantId, 'reports');
 const MAX_LIST_ROWS = 250;
-const MAX_REPORTS_PER_AREA_WINDOW = 30;
+const MAX_REPORTS_PER_TENANT_WINDOW = 30;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const REPORT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -27,9 +28,37 @@ function response(status, jsonBody) {
     jsonBody,
     headers: {
       'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff'
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer'
     }
   };
+}
+
+function authorizationResponse(access) {
+  return response(access.status, { error: access.error, message: access.message });
+}
+
+function tenantPartition(tenantId, suffix) {
+  return `campus_${tenantId}_${suffix}`;
+}
+
+async function readJsonBody(request, maxBytes) {
+  const contentLength = Number(request.headers && request.headers.get
+    ? request.headers.get('content-length') || 0
+    : 0);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) return { ok: false, tooLarge: true };
+  try {
+    if (typeof request.text === 'function') {
+      const raw = await request.text();
+      if (Buffer.byteLength(raw, 'utf8') > maxBytes) return { ok: false, tooLarge: true };
+      return { ok: true, value: JSON.parse(raw) };
+    }
+    const value = await request.json();
+    if (Buffer.byteLength(JSON.stringify(value), 'utf8') > maxBytes) return { ok: false, tooLarge: true };
+    return { ok: true, value };
+  } catch (error) {
+    return { ok: false, tooLarge: false };
+  }
 }
 
 function getTableClient() {
@@ -69,9 +98,9 @@ function parseCoordinates(searchParams) {
   return { latitude, longitude };
 }
 
-async function loadRecentReports(table) {
+async function loadRecentReports(table, partitionKey) {
   const cutoffIso = new Date(Date.now() - REPORT_RETENTION_MS).toISOString();
-  const filter = "PartitionKey eq '" + REPORTS_PARTITION + "' and createdAt ge '" + cutoffIso + "'";
+  const filter = "PartitionKey eq '" + partitionKey + "' and createdAt ge '" + cutoffIso + "'";
   const reports = [];
   for await (const entity of table.listEntities({ queryOptions: { filter } })) {
     if (entity.service === 'Campus Wi-Fi') continue; // Legacy browser-entered labels were not verified radio scans.
@@ -82,18 +111,27 @@ async function loadRecentReports(table) {
   return reports;
 }
 
-async function countRecentReportsForArea(table, areaKey) {
+async function countRecentReportsForTenant(table, partitionKey) {
   const cutoffIso = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const filter = "PartitionKey eq '" + REPORTS_PARTITION +
-    "' and areaKey eq '" + areaKey +
-    "' and createdAt ge '" + cutoffIso + "'";
+  const filter = "PartitionKey eq '" + partitionKey + "' and createdAt ge '" + cutoffIso + "'";
   let count = 0;
   for await (const entity of table.listEntities({ queryOptions: { filter } })) {
     count += 1;
-    if (count >= MAX_REPORTS_PER_AREA_WINDOW) return count;
+    if (count >= MAX_REPORTS_PER_TENANT_WINDOW) return count;
   }
   return count;
 }
+
+app.http('session', {
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  route: 'session',
+  handler: async (request) => {
+    const access = authorizeCampus(request, []);
+    if (!access.ok) return authorizationResponse(access);
+    return response(200, { authenticated: true, tenantId: access.tenantId, roles: access.roles });
+  }
+});
 
 app.http('health', {
   methods: ['GET'],
@@ -150,6 +188,9 @@ app.http('reports', {
   authLevel: 'anonymous',
   route: 'reports',
   handler: async (request, context) => {
+    const access = authorizeCampus(request, ['campus-member', 'campus-admin']);
+    if (!access.ok) return authorizationResponse(access);
+    const reportPartition = REPORTS_PARTITION(access.tenantId);
     let table;
     try {
       table = await getTableClient();
@@ -191,7 +232,7 @@ app.http('reports', {
 
       let reports;
       try {
-        reports = await loadRecentReports(table);
+        reports = await loadRecentReports(table, reportPartition);
       } catch (error) {
         context.error('Fallback Atlas failed to query community reports.');
         return response(503, {
@@ -219,12 +260,10 @@ app.http('reports', {
     }
 
     if (request.method === 'POST') {
-      let input;
-      try {
-        input = await request.json();
-      } catch (error) {
-        return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
-      }
+      const parsedBody = await readJsonBody(request, 16 * 1024);
+      if (parsedBody.tooLarge) return response(413, { error: 'payload_too_large', message: 'Report payloads must be under 16 KB.' });
+      if (!parsedBody.ok) return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
+      const input = parsedBody.value;
 
       const validation = validateReportInput(input);
       if (!validation.ok) {
@@ -233,8 +272,8 @@ app.http('reports', {
 
       const { value } = validation;
       try {
-        const recentCount = await countRecentReportsForArea(table, value.areaKey);
-        if (recentCount >= MAX_REPORTS_PER_AREA_WINDOW) {
+        const recentCount = await countRecentReportsForTenant(table, reportPartition);
+        if (recentCount >= MAX_REPORTS_PER_TENANT_WINDOW) {
           return response(429, {
             error: 'area_rate_limit',
             message: 'This area has received many reports recently. Please try again in a few minutes.'
@@ -244,7 +283,7 @@ app.http('reports', {
         const now = new Date();
         const id = crypto.randomUUID();
         const entity = {
-          partitionKey: REPORTS_PARTITION,
+          partitionKey: reportPartition,
           rowKey: reverseTimestampKey(now.getTime(), id),
           id,
           area: value.area,
@@ -278,7 +317,7 @@ app.http('reports', {
 
 
 const WIFI_SCAN_TABLE_NAME = 'WifiScans';
-const WIFI_SCAN_PARTITION = 'wifi-scans';
+const WIFI_SCAN_PARTITION = (tenantId) => tenantPartition(tenantId, 'wifi-scans');
 const WIFI_SCAN_RETENTION_MS = 15 * 60 * 1000;
 const WIFI_SCAN_MAX_ROWS = 1000;
 const WIFI_SCAN_MAX_ROWS_PER_AREA_WINDOW = 250;
@@ -306,9 +345,9 @@ function getWifiScanTableClient() {
   return wifiScanTableClientPromise;
 }
 
-async function loadRecentWifiScans(table) {
+async function loadRecentWifiScans(table, partitionKey) {
   const cutoffIso = new Date(Date.now() - WIFI_SCAN_RETENTION_MS).toISOString();
-  const filter = "PartitionKey eq '" + WIFI_SCAN_PARTITION + "' and createdAt ge '" + cutoffIso + "'";
+  const filter = "PartitionKey eq '" + partitionKey + "' and createdAt ge '" + cutoffIso + "'";
   const rows = [];
   for await (const entity of table.listEntities({ queryOptions: { filter } })) {
     rows.push(toApiWifiScan(entity));
@@ -317,11 +356,9 @@ async function loadRecentWifiScans(table) {
   return rows;
 }
 
-async function countRecentWifiScanRows(table, areaKey) {
+async function countRecentWifiScanRows(table, partitionKey) {
   const cutoffIso = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
-  const filter = "PartitionKey eq '" + WIFI_SCAN_PARTITION +
-    "' and areaKey eq '" + areaKey +
-    "' and createdAt ge '" + cutoffIso + "'";
+  const filter = "PartitionKey eq '" + partitionKey + "' and createdAt ge '" + cutoffIso + "'";
   let count = 0;
   for await (const entity of table.listEntities({ queryOptions: { filter } })) {
     count += 1;
@@ -335,6 +372,12 @@ app.http('wifi-scans', {
   authLevel: 'anonymous',
   route: 'wifi-scans',
   handler: async (request, context) => {
+    const access = authorizeCampus(request,
+      request.method === 'POST'
+        ? ['campus-scanner', 'campus-admin']
+        : ['campus-member', 'campus-scanner', 'campus-admin']);
+    if (!access.ok) return authorizationResponse(access);
+    const wifiPartition = WIFI_SCAN_PARTITION(access.tenantId);
     let table;
     try {
       table = await getWifiScanTableClient();
@@ -363,7 +406,7 @@ app.http('wifi-scans', {
 
       let rows;
       try {
-        rows = await loadRecentWifiScans(table);
+        rows = await loadRecentWifiScans(table, wifiPartition);
       } catch (error) {
         context.error('Fallback Atlas failed to query Wi-Fi scan observations.');
         return response(503, { error: 'query_failed', message: 'Nearby Wi-Fi observations could not be loaded.' });
@@ -404,12 +447,10 @@ app.http('wifi-scans', {
     }
 
     if (request.method === 'POST') {
-      let input;
-      try {
-        input = await request.json();
-      } catch (error) {
-        return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
-      }
+      const parsedBody = await readJsonBody(request, 32 * 1024);
+      if (parsedBody.tooLarge) return response(413, { error: 'payload_too_large', message: 'Wi-Fi scan payloads must be under 32 KB.' });
+      if (!parsedBody.ok) return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
+      const input = parsedBody.value;
 
       const validation = validateWifiScanInput(input);
       if (!validation.ok) {
@@ -418,7 +459,7 @@ app.http('wifi-scans', {
 
       const { value } = validation;
       try {
-        const recentRows = await countRecentWifiScanRows(table, value.areaKey);
+        const recentRows = await countRecentWifiScanRows(table, wifiPartition);
         if (recentRows + value.networks.length > WIFI_SCAN_MAX_ROWS_PER_AREA_WINDOW) {
           return response(429, {
             error: 'scan_rate_limit',
@@ -430,7 +471,7 @@ app.http('wifi-scans', {
         const entities = value.networks.map((network) => {
           const id = crypto.randomUUID();
           const entity = {
-            partitionKey: WIFI_SCAN_PARTITION,
+            partitionKey: wifiPartition,
             rowKey: reverseTimestampKey(now.getTime(), id),
             id,
             area: value.area,
@@ -510,6 +551,11 @@ app.http('connectivity-observations', {
   authLevel: 'anonymous',
   route: 'connectivity-observations',
   handler: async (request, context) => {
+    const access = authorizeCampus(request,
+      request.method === 'POST'
+        ? ['campus-scanner', 'campus-admin']
+        : ['campus-member', 'campus-scanner', 'campus-admin']);
+    if (!access.ok) return authorizationResponse(access);
     if (request.method === 'GET') {
       const params = new URL(request.url).searchParams;
       const area = String(params.get('area') || '').trim();
@@ -543,7 +589,8 @@ app.http('connectivity-observations', {
 
       try {
         const areaKey = areaKeyFor(area);
-        const filter = "PartitionKey eq '" + areaKey + "'";
+        const partitionKey = tenantPartition(access.tenantId, areaKey);
+        const filter = "PartitionKey eq '" + partitionKey + "'";
         const observations = [];
         const now = Date.now();
         for await (const entity of table.listEntities({ queryOptions: { filter } })) {
@@ -576,23 +623,10 @@ app.http('connectivity-observations', {
         });
       }
 
-      const contentLength = Number(request.headers && request.headers.get
-        ? request.headers.get('content-length') || 0
-        : 0);
-      if (Number.isFinite(contentLength) && contentLength > 8192) {
-        return response(413, { error: 'payload_too_large', message: 'Connectivity payloads must be under 8 KB.' });
-      }
-
-      let input;
-      try {
-        input = await request.json();
-      } catch (error) {
-        return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
-      }
-
-      if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 8192) {
-        return response(413, { error: 'payload_too_large', message: 'Connectivity payloads must be under 8 KB.' });
-      }
+      const parsedBody = await readJsonBody(request, 8 * 1024);
+      if (parsedBody.tooLarge) return response(413, { error: 'payload_too_large', message: 'Connectivity payloads must be under 8 KB.' });
+      if (!parsedBody.ok) return response(400, { error: 'invalid_json', message: 'Request body must be valid JSON.' });
+      const input = parsedBody.value;
 
       const validation = validateConnectivityObservationInput(input);
       if (!validation.ok) {
@@ -623,7 +657,7 @@ app.http('connectivity-observations', {
         const rowKey = observation.service;
         let existing = null;
         try {
-          existing = await table.getEntity(areaKey, rowKey);
+          existing = await table.getEntity(tenantPartition(access.tenantId, areaKey), rowKey);
         } catch (error) {
           if (error.statusCode !== 404 && error.code !== 'ResourceNotFound') throw error;
         }
@@ -658,7 +692,7 @@ app.http('connectivity-observations', {
         }
 
         const entity = {
-          partitionKey: areaKey,
+          partitionKey: tenantPartition(access.tenantId, areaKey),
           rowKey,
           area,
           service: observation.service,

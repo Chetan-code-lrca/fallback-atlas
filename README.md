@@ -33,6 +33,19 @@ The live prototype has been checked at desktop and mobile-sized viewports. Durab
 
 For a presentation walkthrough, setup steps and privacy disclosures, see the [demo guide](docs/DEMO_GUIDE.md).
 
+## Campus Operations Brief
+
+The campus-oriented read-only view turns recent shared reports into an evidence brief for facilities and IT teams:
+
+- Select a 24-hour, 7-day, or 30-day reporting window.
+- Review counts by status and service, distinct area labels, and the latest observation time.
+- Inspect the restricted Android connectivity snapshot when ingestion is enabled for the exact area.
+- Export structured CSV for offline review. Free-text notes and coordinates are excluded.
+
+The brief is deliberately conservative: community reports are unverified, the Android feed is one latest observation per area/transport (not a network-wide measurement), and the view is **not a private staff portal**. The current backend endpoints are anonymous. Do not collect operational campus data until API-enforced authentication, campus isolation, abuse controls, moderation, and physical retention/deletion are implemented and tested.
+
+See [Campus Connectivity Pilot](docs/CAMPUS_PILOT.md) for the buyer workflow, staged rollout, commercial scope, and production acceptance gates.
+
 ## Architecture
 
 The frontend and HTTP API are deployed together on Azure Static Web Apps. The optional backend stores community reports and device-observed Wi-Fi metadata in separate Azure Table Storage tables.
@@ -115,7 +128,7 @@ npm run build
 npm --prefix api test
 ~~~
 
-GitHub Actions runs the frontend tests, production build and API test suite using lockfile-enforced `npm ci` installs for both packages.
+GitHub Actions runs frontend tests, production build, API/security tests and deployment configuration checks. A successful quality job is required before pushes to `main` deploy to Azure Static Web Apps. CodeQL scans JavaScript/TypeScript and Android Java/Kotlin; Dependabot updates npm, Gradle and Actions dependencies.
 
 ## API endpoints
 
@@ -126,7 +139,7 @@ GitHub Actions runs the frontend tests, production build and API test suite usin
 | GET / POST | `/api/wifi-scans` | Reads or submits explicitly shared nearby Wi-Fi observations |
 | GET / POST | `/api/connectivity-observations` | Reads or submits allowlisted Android connectivity status (disabled by default) |
 
-The API uses `REPORTS_STORAGE_CONNECTION_STRING` as a server-side Static Web Apps application setting for both Azure Tables. Never expose this value in frontend configuration, screenshots or Git. Complete route schemas, validation rules, examples and setup are in the [API README](api/README.md).
+Shared API access uses Microsoft Entra sign-in and a server-side `CAMPUS_MEMBERSHIP_JSON` allowlist. Records are stored in tenant-specific Azure Table partitions. `REPORTS_STORAGE_CONNECTION_STRING` and `CAMPUS_MEMBERSHIP_JSON` remain server-side settings; never expose them to browser code or Git. Complete route schemas, validation rules, examples and setup are in the [API README](api/README.md).
 
 ## Companion Wi-Fi scanners
 
@@ -178,8 +191,8 @@ Do not create a separate Function App or App Service for this HTTP-only Static W
 - Community reports are observations, not official or independently verified utility telemetry.
 - Wi-Fi signal strength describes radio reception; it does not prove internet availability or throughput.
 - Shared Wi-Fi observations contain SSIDs, signal metadata, timestamps and approximate coordinates. Do not share private network names or locations you are not authorised to disclose.
-- The API is anonymous and currently protected only by pilot-level per-area thresholds. Area labels can be changed to evade counters, and concurrent requests can race.
-- Report and Wi-Fi feed windows (30 days and 15 minutes respectively) control visibility. They do **not** physically delete expired rows from Azure Table Storage.
+- Shared API routes require Microsoft Entra authentication and explicit campus membership. Queries are tenant-partitioned. Tenant-wide limits cannot be bypassed by changing area labels, although concurrent requests can still race.
+- A scheduled OIDC workflow physically deletes expired Azure Table records (30 days for reports; 15 minutes for Wi-Fi and connectivity rows). Configure its GitHub environment, Azure federated credential and RBAC role, then verify a manual run before relying on retention.
 - Unrestricted public shared reporting is not ready. Review the [security policy](SECURITY.md) and [public-launch readiness checklist](docs/PUBLIC_LAUNCH_CHECKLIST.md) before enabling wider access.
 
 ## Project documentation
@@ -192,6 +205,7 @@ Do not create a separate Function App or App Service for this HTTP-only Static W
 | [Screenshot guidance](docs/SCREENSHOTS.md) | Genuine capture and privacy requirements |
 | [Cost and governance](docs/COST_AND_GOVERNANCE.md) | Azure footprint, cost cautions, retention and abuse limits |
 | [Public-launch checklist](docs/PUBLIC_LAUNCH_CHECKLIST.md) | Staged rollout and go/no-go conditions |
+| [Production operations](docs/PRODUCTION_OPERATIONS.md) | CI/CD, Entra membership, OIDC retention, monitoring, backup and rollback |
 | [Connectivity agent pilot](docs/CONNECTIVITY_AGENT_PILOT.md) | Android monitoring, endpoint configuration, privacy and low-cost Azure design |
 | [Classroom demo guide](docs/CLASS_DEMO_GUIDE.md) | Five-minute presentation and classroom checklist |
 | [Udaipur pilot test plan](docs/UDAIPUR_PILOT_TEST_PLAN.md) | Small pilot usability and validation plan |

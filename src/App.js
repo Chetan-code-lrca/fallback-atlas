@@ -3,7 +3,7 @@ import './App.css';
 import InteractiveMap from './InteractiveMap';
 import { geocodeLocation } from './geocoding';
 import WifiScanPanel from './WifiScanPanel';
-import ConnectivityStatusPanel from './ConnectivityStatusPanel';
+import CampusOperationsBrief from './CampusOperationsBrief';
 
 const demoReports = [
   { id: 'demo-1', area: 'Fatehpura, Udaipur', service: 'Mobile data', status: 'degraded', note: 'Illustrative sample only; not a verified local report.', time: 'Demo example', demo: true },
@@ -131,6 +131,7 @@ function ServiceIcon({ service }) {
 }
 
 function App() {
+  const [authStatus, setAuthStatus] = useState('checking');
   const [theme, setTheme] = useState(() => {
     try {
       const saved = window.localStorage.getItem('fallback-atlas-theme');
@@ -153,6 +154,7 @@ function App() {
   const [searchStatus, setSearchStatus] = useState('idle');
   const [searchValue, setSearchValue] = useState('');
   const [sharedReports, setSharedReports] = useState([]);
+  const [sharedReportsScopeKey, setSharedReportsScopeKey] = useState('');
   const sharedReportsVersion = useRef(0);
   const [reportRefreshToken, setReportRefreshToken] = useState(0);
   const [browserOnline, setBrowserOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -185,6 +187,17 @@ function App() {
   const [includeCoordinates, setIncludeCoordinates] = useState(false);
   const [formError, setFormError] = useState('');
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/.auth/me', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (!cancelled) setAuthStatus(payload && payload.clientPrincipal && payload.clientPrincipal.identityProvider === 'aad' ? 'authenticated' : 'anonymous');
+      })
+      .catch(() => { if (!cancelled) setAuthStatus('anonymous'); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -236,10 +249,25 @@ function App() {
     };
   }, []);
 
+  const currentSharedReportScopeKey = JSON.stringify([
+    area,
+    mapCenter[1],
+    mapCenter[0],
+    radiusKm,
+  ]);
+
   useEffect(() => {
     let cancelled = false;
     async function loadSharedReports() {
       const requestVersion = sharedReportsVersion.current;
+      const requestScopeKey = JSON.stringify([
+        area,
+        mapCenter[1],
+        mapCenter[0],
+        radiusKm,
+      ]);
+      setSharedReports([]);
+      setSharedReportsScopeKey('');
       const params = new URLSearchParams();
       params.set('area', area);
       params.set('latitude', String(mapCenter[1]));
@@ -255,6 +283,7 @@ function App() {
 
         if (!response.ok) {
           setSharedReports([]);
+          setSharedReportsScopeKey('');
           if (payload.error === 'storage_not_configured') setApiMode('local');
           else if (response.status === 503) setApiMode('unavailable');
           return;
@@ -269,10 +298,12 @@ function App() {
             }))
           : [];
         setSharedReports(loaded);
+        setSharedReportsScopeKey(requestScopeKey);
         setApiMode('shared');
       } catch (error) {
         if (!cancelled) {
           setSharedReports([]);
+          setSharedReportsScopeKey('');
           setApiMode((current) => current === 'checking' ? 'unavailable' : current);
         }
       }
@@ -295,14 +326,25 @@ function App() {
       }
       return reportArea === selectedArea;
     });
-    const combined = [...localAndDemoReports, ...sharedReports];
+    const scopedSharedReports = sharedReportsScopeKey === currentSharedReportScopeKey
+      ? sharedReports
+      : [];
+    const combined = [...localAndDemoReports, ...scopedSharedReports];
     const seen = new Set();
     return combined.filter((report) => {
       if (!report.id || seen.has(report.id)) return false;
       seen.add(report.id);
       return true;
     });
-  }, [reports, sharedReports, selectedArea, selectedAreaPreset, showDemoMarkers]);
+  }, [
+    reports,
+    sharedReports,
+    sharedReportsScopeKey,
+    currentSharedReportScopeKey,
+    selectedArea,
+    selectedAreaPreset,
+    showDemoMarkers,
+  ]);
 
   const visibleReports = useMemo(() => (
     activeFilter === 'All updates'
@@ -452,14 +494,10 @@ function App() {
         throw new Error(fallbackMessage);
       }
 
-      const sharedReport = {
-        ...result.report,
-        shared: true,
-        demo: false,
-        time: result.report.observedAt || result.report.createdAt
-      };
       sharedReportsVersion.current += 1;
-      setSharedReports((current) => [sharedReport, ...current.filter((item) => item.id !== sharedReport.id)]);
+      setSharedReports([]);
+      setSharedReportsScopeKey('');
+      setReportRefreshToken((current) => current + 1);
       setApiMode('shared');
       setMessage('Report shared with other visitors. It is community-reported and has not been independently verified.');
     } catch (error) {
@@ -524,16 +562,15 @@ function App() {
         const result = await response.json();
         if (!response.ok || !result.report) break;
 
-        const sharedReport = {
-          ...result.report,
-          shared: true,
-          demo: false,
-          time: result.report.observedAt || result.report.createdAt
-        };
-        sharedReportsVersion.current += 1;
-        setSharedReports((current) => [sharedReport, ...current.filter((item) => item.id !== sharedReport.id)]);
         setReports((current) => current.filter((item) => item.id !== pending.id));
         synced += 1;
+      }
+      if (synced > 0) {
+        // Refresh the current query instead of appending records from other areas.
+        sharedReportsVersion.current += 1;
+        setSharedReports([]);
+        setSharedReportsScopeKey('');
+        setReportRefreshToken((current) => current + 1);
       }
       setMessage(
         synced > 0
@@ -557,9 +594,15 @@ function App() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="#nearby-wifi">Nearby Wi-Fi</a>
           <a href="#status">Community reports</a>
+          <a href="#campus-operations">Campus operations</a>
           <a href="#how-it-works">Our approach</a>
         </nav>
         <div className="topbar-actions">
+          <a className="button button-dark" href={authStatus === 'authenticated'
+            ? '/.auth/logout?post_logout_redirect_uri=%2F'
+            : '/.auth/login/aad?post_login_redirect_uri=%2F'}>
+            {authStatus === 'authenticated' ? 'Sign out' : 'Sign in with Microsoft'}
+          </a>
           <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to day view' : 'Switch to night view'} title={theme === 'dark' ? 'Switch to day view' : 'Switch to night view'}>
             <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span><span>{theme === 'dark' ? 'Day view' : 'Night view'}</span>
           </button>
@@ -634,7 +677,14 @@ function App() {
           onObservationsChange={handleWifiObservationsChange}
         />
 
-        <ConnectivityStatusPanel area={area} refreshToken={reportRefreshToken} />
+        <CampusOperationsBrief
+          area={area}
+          radiusKm={radiusKm}
+          reports={sharedReportsScopeKey === currentSharedReportScopeKey ? sharedReports : []}
+          refreshToken={reportRefreshToken}
+          apiMode={apiMode}
+          onRefresh={() => setReportRefreshToken((current) => current + 1)}
+        />
 
         {message && <div className="notice" role="status"><span>ⓘ</span><p>{message}</p><button aria-label="Dismiss message" onClick={() => setMessage('')}>×</button></div>}
 

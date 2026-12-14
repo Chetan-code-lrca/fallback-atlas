@@ -20,6 +20,7 @@ function resetState() {
     delete state.transactionErrors[name];
   }
   process.env.REPORTS_STORAGE_CONNECTION_STRING = 'in-memory-test-connection';
+  process.env.CAMPUS_MEMBERSHIP_JSON = JSON.stringify([{ identityProvider: 'aad', userId: 'test-user-1', tenantId: 'test-campus', roles: ['campus-member', 'campus-scanner', 'campus-admin'] }]);
   delete process.env.CONNECTIVITY_INGEST_ENABLED;
   delete process.env.CONNECTIVITY_ALLOWED_AREAS;
 }
@@ -133,12 +134,17 @@ try {
   Module._load = originalLoad;
 }
 
-function invoke(route, method, path, body, invalidJson = false) {
+function invoke(route, method, path, body, invalidJson = false, options = {}) {
   const handler = registeredRoutes[route];
   assert.ok(handler, 'Expected route ' + route + ' to be registered');
+  const principal = options.principal === undefined
+    ? { identityProvider: 'aad', userId: 'test-user-1', userRoles: ['anonymous', 'authenticated'] }
+    : options.principal;
+  const encoded = principal ? Buffer.from(JSON.stringify(principal)).toString('base64') : null;
   const request = {
     method,
     url: 'http://localhost/api/' + path,
+    headers: { get: (name) => String(name).toLowerCase() === 'x-ms-client-principal' ? encoded : null },
     async json() {
       if (invalidJson) throw new Error('invalid JSON body');
       return body;
@@ -220,6 +226,45 @@ test('health reports local mode when shared storage is not configured', async ()
   assert.equal(result.jsonBody.sharedReportsConfigured, false);
 });
 
+test('shared API routes reject unauthenticated requests', async () => {
+  const result = await invoke('reports', 'GET', 'reports?area=Udaipur', undefined, false, { principal: null });
+  assert.equal(result.status, 401);
+  assert.equal(result.jsonBody.error, 'authentication_required');
+});
+
+test('authenticated users without membership are denied', async () => {
+  const result = await invoke('reports', 'GET', 'reports?area=Udaipur', undefined, false, {
+    principal: { identityProvider: 'aad', userId: 'unknown-user', userRoles: ['authenticated'] }
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.jsonBody.error, 'campus_access_denied');
+});
+
+test('invalid membership configuration fails closed', async () => {
+  process.env.CAMPUS_MEMBERSHIP_JSON = '{invalid';
+  const result = await invoke('reports', 'GET', 'reports?area=Udaipur');
+  assert.equal(result.status, 503);
+  assert.equal(result.jsonBody.error, 'campus_access_not_configured');
+});
+
+test('session returns tenant and roles but not the user ID', async () => {
+  const result = await invoke('session', 'GET', 'session');
+  assert.equal(result.status, 200);
+  assert.equal(result.jsonBody.tenantId, 'test-campus');
+  assert.equal(Object.hasOwn(result.jsonBody, 'userId'), false);
+});
+
+test('another tenant records are not returned by reports queries', async () => {
+  state.tables.Reports.push({
+    partitionKey: 'campus_other-campus_reports', rowKey: 'other',
+    id: 'other', area: 'Udaipur', service: 'Power', status: 'working',
+    createdAt: new Date().toISOString(), observedAt: new Date().toISOString()
+  });
+  const result = await invoke('reports', 'GET', 'reports?area=Udaipur');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.jsonBody.reports, []);
+});
+
 test('reports POST stores a valid report and GET returns it', async () => {
   const created = await invoke('reports', 'POST', 'reports', validReport());
   assert.equal(created.status, 201);
@@ -268,12 +313,12 @@ test('reports GET maps storage query failures to HTTP 503', async () => {
   assert.equal(result.jsonBody.error, 'query_failed');
 });
 
-test('reports POST enforces the current per-area pilot threshold', async () => {
+test('reports POST enforces the tenant-wide rolling quota', async () => {
   const key = areaKeyFor('Udaipur, Rajasthan');
   const createdAt = new Date().toISOString();
   for (let index = 0; index < 30; index += 1) {
     state.tables.Reports.push({
-      partitionKey: 'reports', rowKey: 'seed-' + index,
+      partitionKey: 'campus_test-campus_reports', rowKey: 'seed-' + index,
       area: 'Udaipur, Rajasthan', areaKey: key, createdAt
     });
   }
@@ -341,12 +386,12 @@ test('wifi-scans GET maps Table query errors to HTTP 503', async () => {
   assert.equal(result.jsonBody.error, 'query_failed');
 });
 
-test('wifi-scans POST enforces the per-area observation-row threshold', async () => {
+test('wifi-scans POST enforces the tenant-wide observation-row quota', async () => {
   const key = areaKeyFor('SPSU campus, Udaipur');
   const createdAt = new Date().toISOString();
   for (let index = 0; index < 250; index += 1) {
     state.tables.WifiScans.push({
-      partitionKey: 'wifi-scans', rowKey: 'seed-' + index,
+      partitionKey: 'campus_test-campus_wifi-scans', rowKey: 'seed-' + index,
       areaKey: key, createdAt
     });
   }
@@ -449,12 +494,12 @@ test('connectivity observations GET returns only fresh status for the requested 
   enableConnectivityPilot();
   const areaKey = areaKeyFor('SPSU campus, Udaipur');
   state.tables.ConnectivityStatus.push({
-    partitionKey: areaKey, rowKey: 'wifi', area: 'SPSU campus, Udaipur',
+    partitionKey: 'campus_test-campus_' + areaKey, rowKey: 'wifi', area: 'SPSU campus, Udaipur',
     service: 'wifi', status: 'working', internetValidated: true,
     observedAt: new Date().toISOString(), updatedAt: new Date().toISOString()
   });
   state.tables.ConnectivityStatus.push({
-    partitionKey: areaKey, rowKey: 'mobile-data', area: 'SPSU campus, Udaipur',
+    partitionKey: 'campus_test-campus_' + areaKey, rowKey: 'mobile-data', area: 'SPSU campus, Udaipur',
     service: 'mobile-data', status: 'down', internetValidated: false,
     observedAt: new Date(Date.now() - 16 * 60 * 1000).toISOString(),
     updatedAt: new Date(Date.now() - 16 * 60 * 1000).toISOString()

@@ -1,31 +1,94 @@
-name: Prototype tests
+name: CI / CD
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: fallback-atlas-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
+  quality:
+    name: Test, build and verify
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Install frontend dependencies from lockfile
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+      - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
-      - name: Install API dependencies from lockfile
+      - name: Install API dependencies
         run: npm ci --prefix api --no-audit --no-fund
-      - name: Run frontend tests
+      - name: Frontend tests
         run: npm test -- --watchAll=false --runInBand
-      - name: Build production frontend
+      - name: Production frontend build
         run: npm run build
-      - name: Run Azure Functions API tests
+      - name: API unit and security tests
         run: npm --prefix api test
+      - name: Validate deployment configuration
+        run: |
+          node -e "const c=require('./staticwebapp.config.json'); if(c.platform.apiRuntime!=='node:22'||!c.routes.some(r=>r.route==='/api/*'&&r.allowedRoles.includes('authenticated'))) process.exit(1)"
+          test -f api/host.json
+          test -f api/package-lock.json
+      - name: Frontend dependency audit (non-blocking during legacy dependency remediation)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+      - name: API dependency audit (non-blocking during legacy dependency remediation)
+        continue-on-error: true
+        run: npm audit --prefix api --audit-level=high
+
+  deploy:
+    name: Deploy tested main branch to Azure
+    needs: quality
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Deploy Azure Static Web App
+        id: deploy
+        uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_AMBITIOUS_SMOKE_035C3F900 }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: upload
+          app_location: /
+          api_location: api
+          output_location: build
+
+      - name: Smoke test deployed site and API health
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.static_web_app_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SITE_URL"
+          curl --fail --silent --show-error "$SITE_URL/" --output /dev/null
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error "$SITE_URL/api/health" --output /tmp/fallback-atlas-health.json; then
+              node -e "const h = require('/tmp/fallback-atlas-health.json'); if (!['shared', 'local'].includes(h.mode)) process.exit(1)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The deployed API health endpoint did not become ready." >&2
+          exit 1
