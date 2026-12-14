@@ -149,9 +149,10 @@ test('clears previous-area device observations immediately while the next area i
     <CampusOperationsBrief {...props} area="Old Campus" />
   );
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 25));
   });
 
+  expect(container.querySelector('.campus-ops-device-list').textContent).toContain('Wi-Fi internet');
   expect(container.textContent).toContain('Old Campus');
   expect(container.querySelector('.campus-ops-export').disabled).toBe(false);
 
