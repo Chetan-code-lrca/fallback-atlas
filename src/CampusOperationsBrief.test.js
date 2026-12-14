@@ -123,8 +123,25 @@ test('changes the time window without treating missing reports as a healthy stat
 });
 
 test('clears previous-area device observations immediately while the next area is loading', async () => {
+  let resolveOldRequest;
   global.fetch = jest.fn()
-    .mockResolvedValueOnce({
+    .mockImplementationOnce(() => new Promise((resolve) => {
+      resolveOldRequest = resolve;
+    }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+
+  const props = {
+    reports: [],
+    apiMode: 'shared',
+    radiusKm: 1,
+  };
+  const { container, rerender } = render(
+    <CampusOperationsBrief {...props} area="Old Campus" />
+  );
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    resolveOldRequest({
       ok: true,
       status: 200,
       json: async () => ({
@@ -137,19 +154,9 @@ test('clears previous-area device observations immediately while the next area i
           observedAt: new Date().toISOString(),
         }],
       }),
-    })
-    .mockImplementationOnce(() => new Promise(() => {}));
-
-  const props = {
-    reports: [],
-    apiMode: 'shared',
-    radiusKm: 1,
-  };
-  const { container, rerender } = render(
-    <CampusOperationsBrief {...props} area="Old Campus" />
-  );
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    await Promise.resolve();
+    await Promise.resolve();
   });
 
   expect(container.querySelector('.campus-ops-device-list').textContent).toContain('Wi-Fi internet');
@@ -158,6 +165,7 @@ test('clears previous-area device observations immediately while the next area i
 
   rerender(<CampusOperationsBrief {...props} area="New Campus" />);
 
+  expect(global.fetch).toHaveBeenCalledTimes(2);
   expect(container.textContent).not.toContain('Old Campus');
   expect(container.textContent).toContain('Checking the restricted device feed');
   expect(container.querySelector('.campus-ops-export').disabled).toBe(true);
