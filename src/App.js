@@ -4,6 +4,7 @@ import InteractiveMap from './InteractiveMap';
 import { geocodeLocation } from './geocoding';
 import WifiScanPanel from './WifiScanPanel';
 import ConnectivityStatusPanel from './ConnectivityStatusPanel';
+import CampusOperationsBrief from './CampusOperationsBrief';
 
 const demoReports = [
   { id: 'demo-1', area: 'Fatehpura, Udaipur', service: 'Mobile data', status: 'degraded', note: 'Illustrative sample only; not a verified local report.', time: 'Demo example', demo: true },
@@ -557,6 +558,7 @@ function App() {
         <nav className="top-nav" aria-label="Main navigation">
           <a href="#nearby-wifi">Nearby Wi-Fi</a>
           <a href="#status">Community reports</a>
+          <a href="#campus-operations">Campus operations</a>
           <a href="#how-it-works">Our approach</a>
         </nav>
         <div className="topbar-actions">
@@ -635,6 +637,14 @@ function App() {
         />
 
         <ConnectivityStatusPanel area={area} refreshToken={reportRefreshToken} />
+        <CampusOperationsBrief
+          area={area}
+          radiusKm={radiusKm}
+          reports={sharedReports}
+          refreshToken={reportRefreshToken}
+          apiMode={apiMode}
+          onRefresh={() => setReportRefreshToken((current) => current + 1)}
+        />
 
         {message && <div className="notice" role="status"><span>ⓘ</span><p>{message}</p><button aria-label="Dismiss message" onClick={() => setMessage('')}>×</button></div>}
 
