@@ -149,7 +149,7 @@ export function buildOperationsCsv(reports, connectivityObservations, now = Date
     ]));
   }
 
-  return rows.join('\\r\\n') + '\\r\\n';
+  return rows.join('\r\n') + '\r\n';
 }
 
 export function formatAge(timestamp, now = Date.now()) {
