@@ -22,6 +22,7 @@ Fallback Atlas brings together recent community reports about power, mobile data
 5. **Show the Wi-Fi feed (60 seconds).** Explain that the website cannot scan the phone's radio. The feed shows only explicitly shared, recent observations. An empty result is an honest state, not a guessed network list.
 6. **Demonstrate a companion scanner (90 seconds).** Use the Android app or Windows PowerShell script on networks you are authorised to inspect. Review and select SSIDs, then confirm the upload only when you are comfortable making the selected names and approximate area public. Refresh the website in the same area and show the scanner-source label and timestamp.
 7. **Show offline behavior and limitations (60 seconds).** After opening the app once online and allowing the service worker to install, switch the browser to offline mode. The app shell can reopen and a report can be queued locally; map tiles, geocoding and shared APIs still require connectivity.
+8. **Open the Campus Operations Brief.** Switch between 24 hours, 7 days, and 30 days; show the area/service summary and latest records. Explain that the export omits notes and coordinates. Do not call the output a verified incident report or present the view as a private staff portal.
 
 ## Local development
 
