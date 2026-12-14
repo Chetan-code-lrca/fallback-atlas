@@ -84,7 +84,7 @@ export function summarizeReports(reports) {
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
   // Prevent spreadsheet formula execution when a field begins with a formula marker.
-  if (/^[\\s\\u0000-\\u001f]*[=+\\-@]/.test(text)) text = "'" + text;
+  if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 
