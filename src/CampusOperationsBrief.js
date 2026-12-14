@@ -319,6 +319,22 @@ export default function CampusOperationsBrief({
               ))}
             </div>
           )}
+
+          {Object.keys(summary.byService).length > 0 && (
+            <div className="campus-ops-service-mix">
+              <span className="section-kicker">REPORTS BY SERVICE</span>
+              <div className="campus-ops-service-list">
+                {Object.entries(summary.byService)
+                  .sort((left, right) => right[1] - left[1])
+                  .map(([service, count]) => (
+                    <div className="campus-ops-service-row" key={service}>
+                      <span>{service}</span>
+                      <strong>{count}</strong>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
         </section>
       </div>
 
