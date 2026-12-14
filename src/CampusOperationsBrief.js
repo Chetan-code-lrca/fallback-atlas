@@ -32,6 +32,18 @@ function StatusTag({ status }) {
   );
 }
 
+export function scopeConnectivityState(connectivity, selectedArea) {
+  const area = String(selectedArea || '').trim();
+  if (connectivity && connectivity.area === area) return connectivity;
+  return {
+    area,
+    state: area ? 'loading' : 'disabled',
+    enabled: false,
+    observations: [],
+    message: '',
+  };
+}
+
 function exportFile(content) {
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
   const objectUrl = URL.createObjectURL(blob);
@@ -143,17 +155,8 @@ export default function CampusOperationsBrief({
     };
   }, [selectedArea, refreshToken]);
 
-  // The area check also hides the previous area's state during the render
-  // before the new effect runs.
-  const activeConnectivity = connectivity.area === selectedArea
-    ? connectivity
-    : {
-        area: selectedArea,
-        state: selectedArea ? 'loading' : 'disabled',
-        enabled: false,
-        observations: [],
-        message: '',
-      };
+  // Never reuse a device snapshot whose area differs from the current selection.
+  const activeConnectivity = scopeConnectivityState(connectivity, selectedArea);
 
   const recentReports = useMemo(
     () => selectRecentReports(reports, nowMs, windowHours),
