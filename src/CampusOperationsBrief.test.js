@@ -71,7 +71,7 @@ test('shows status and service breakdown from shared campus reports', async () =
   expect(container.querySelector('.campus-ops-area-list').textContent).toContain('Library');
 });
 
-test('changes the time window without treating missing reports as a healthy status', () => {
+test('changes the time window without treating missing reports as a healthy status', async () => {
   const now = Date.now();
   const reports = [
     {
