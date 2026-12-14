@@ -395,3 +395,31 @@ html[data-theme="dark"] .campus-ops-status-down {
   color: var(--ink);
   font-size: 10px;
 }
+
+
+.campus-ops-status-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 11px;
+}
+.campus-ops-status-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+.campus-ops-status-total > strong {
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
+}
+@media (max-width: 650px) {
+  .campus-ops-status-breakdown { gap: 6px; }
+  .campus-ops-status-total { align-items: flex-start; flex-direction: column-reverse; }
+}
