@@ -314,14 +314,25 @@ function App() {
       }
       return reportArea === selectedArea;
     });
-    const combined = [...localAndDemoReports, ...sharedReports];
+    const scopedSharedReports = sharedReportsScopeKey === currentSharedReportScopeKey
+      ? sharedReports
+      : [];
+    const combined = [...localAndDemoReports, ...scopedSharedReports];
     const seen = new Set();
     return combined.filter((report) => {
       if (!report.id || seen.has(report.id)) return false;
       seen.add(report.id);
       return true;
     });
-  }, [reports, sharedReports, selectedArea, selectedAreaPreset, showDemoMarkers]);
+  }, [
+    reports,
+    sharedReports,
+    sharedReportsScopeKey,
+    currentSharedReportScopeKey,
+    selectedArea,
+    selectedAreaPreset,
+    showDemoMarkers,
+  ]);
 
   const visibleReports = useMemo(() => (
     activeFilter === 'All updates'
