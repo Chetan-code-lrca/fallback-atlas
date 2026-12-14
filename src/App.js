@@ -153,6 +153,7 @@ function App() {
   const [searchStatus, setSearchStatus] = useState('idle');
   const [searchValue, setSearchValue] = useState('');
   const [sharedReports, setSharedReports] = useState([]);
+  const [sharedReportsScopeKey, setSharedReportsScopeKey] = useState('');
   const sharedReportsVersion = useRef(0);
   const [reportRefreshToken, setReportRefreshToken] = useState(0);
   const [browserOnline, setBrowserOnline] = useState(() => typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -236,10 +237,25 @@ function App() {
     };
   }, []);
 
+  const currentSharedReportScopeKey = JSON.stringify([
+    area,
+    mapCenter[1],
+    mapCenter[0],
+    radiusKm,
+  ]);
+
   useEffect(() => {
     let cancelled = false;
     async function loadSharedReports() {
       const requestVersion = sharedReportsVersion.current;
+      const requestScopeKey = JSON.stringify([
+        area,
+        mapCenter[1],
+        mapCenter[0],
+        radiusKm,
+      ]);
+      setSharedReports([]);
+      setSharedReportsScopeKey('');
       const params = new URLSearchParams();
       params.set('area', area);
       params.set('latitude', String(mapCenter[1]));
@@ -255,6 +271,7 @@ function App() {
 
         if (!response.ok) {
           setSharedReports([]);
+          setSharedReportsScopeKey('');
           if (payload.error === 'storage_not_configured') setApiMode('local');
           else if (response.status === 503) setApiMode('unavailable');
           return;
@@ -269,10 +286,12 @@ function App() {
             }))
           : [];
         setSharedReports(loaded);
+        setSharedReportsScopeKey(requestScopeKey);
         setApiMode('shared');
       } catch (error) {
         if (!cancelled) {
           setSharedReports([]);
+          setSharedReportsScopeKey('');
           setApiMode((current) => current === 'checking' ? 'unavailable' : current);
         }
       }
@@ -452,14 +471,10 @@ function App() {
         throw new Error(fallbackMessage);
       }
 
-      const sharedReport = {
-        ...result.report,
-        shared: true,
-        demo: false,
-        time: result.report.observedAt || result.report.createdAt
-      };
       sharedReportsVersion.current += 1;
-      setSharedReports((current) => [sharedReport, ...current.filter((item) => item.id !== sharedReport.id)]);
+      setSharedReports([]);
+      setSharedReportsScopeKey('');
+      setReportRefreshToken((current) => current + 1);
       setApiMode('shared');
       setMessage('Report shared with other visitors. It is community-reported and has not been independently verified.');
     } catch (error) {
@@ -524,16 +539,15 @@ function App() {
         const result = await response.json();
         if (!response.ok || !result.report) break;
 
-        const sharedReport = {
-          ...result.report,
-          shared: true,
-          demo: false,
-          time: result.report.observedAt || result.report.createdAt
-        };
-        sharedReportsVersion.current += 1;
-        setSharedReports((current) => [sharedReport, ...current.filter((item) => item.id !== sharedReport.id)]);
         setReports((current) => current.filter((item) => item.id !== pending.id));
         synced += 1;
+      }
+      if (synced > 0) {
+        // Refresh the current query instead of appending records from other areas.
+        sharedReportsVersion.current += 1;
+        setSharedReports([]);
+        setSharedReportsScopeKey('');
+        setReportRefreshToken((current) => current + 1);
       }
       setMessage(
         synced > 0
@@ -638,7 +652,7 @@ function App() {
         <CampusOperationsBrief
           area={area}
           radiusKm={radiusKm}
-          reports={sharedReports}
+          reports={sharedReportsScopeKey === currentSharedReportScopeKey ? sharedReports : []}
           refreshToken={reportRefreshToken}
           apiMode={apiMode}
           onRefresh={() => setReportRefreshToken((current) => current + 1)}
