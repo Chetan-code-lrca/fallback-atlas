@@ -54,7 +54,10 @@ export default function CampusOperationsBrief({
   onRefresh,
 }) {
   const [windowHours, setWindowHours] = useState(24);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const selectedArea = String(area || '').trim();
   const [connectivity, setConnectivity] = useState({
+    area: '',
     state: 'loading',
     enabled: false,
     observations: [],
@@ -62,9 +65,14 @@ export default function CampusOperationsBrief({
   });
 
   useEffect(() => {
-    const selectedArea = String(area || '').trim();
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (!selectedArea) {
       setConnectivity({
+        area: selectedArea,
         state: 'disabled',
         enabled: false,
         observations: [],
@@ -74,12 +82,15 @@ export default function CampusOperationsBrief({
     }
 
     const controller = new AbortController();
+    let cancelled = false;
     const params = new URLSearchParams({ area: selectedArea });
-    setConnectivity((current) => ({
-      ...current,
+    setConnectivity({
+      area: selectedArea,
       state: 'loading',
+      enabled: false,
+      observations: [],
       message: '',
-    }));
+    });
 
     fetch('/api/connectivity-observations?' + params.toString(), {
       headers: { Accept: 'application/json' },
@@ -93,8 +104,10 @@ export default function CampusOperationsBrief({
         payload = {};
       }
 
+      if (cancelled) return;
       if (!response.ok) {
         setConnectivity({
+          area: selectedArea,
           state: 'unavailable',
           enabled: false,
           observations: [],
@@ -105,6 +118,7 @@ export default function CampusOperationsBrief({
 
       const enabled = payload.ingestionEnabled === true;
       setConnectivity({
+        area: selectedArea,
         state: enabled ? 'ready' : 'disabled',
         enabled,
         observations: Array.isArray(payload.observations) ? payload.observations : [],
@@ -113,8 +127,9 @@ export default function CampusOperationsBrief({
           : 'The restricted Android connectivity feed is not enabled for this exact area label.',
       });
     }).catch((error) => {
-      if (error && error.name === 'AbortError') return;
+      if (cancelled || (error && error.name === 'AbortError')) return;
       setConnectivity({
+        area: selectedArea,
         state: 'unavailable',
         enabled: false,
         observations: [],
@@ -122,35 +137,58 @@ export default function CampusOperationsBrief({
       });
     });
 
-    return () => controller.abort();
-  }, [area, refreshToken]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [selectedArea, refreshToken]);
+
+  // The area check also hides the previous area's state during the render
+  // before the new effect runs.
+  const activeConnectivity = connectivity.area === selectedArea
+    ? connectivity
+    : {
+        area: selectedArea,
+        state: selectedArea ? 'loading' : 'disabled',
+        enabled: false,
+        observations: [],
+        message: '',
+      };
 
   const recentReports = useMemo(
-    () => selectRecentReports(reports, Date.now(), windowHours),
-    [reports, windowHours],
+    () => selectRecentReports(reports, nowMs, windowHours),
+    [reports, nowMs, windowHours],
   );
   const summary = useMemo(() => summarizeReports(recentReports), [recentReports]);
 
-  const connectivityObservations = useMemo(() => {
-    const now = Date.now();
-    return connectivity.observations
-      .filter((item) => {
-        const timestamp = Date.parse(String(item.observedAt || ''));
-        return Number.isFinite(timestamp) &&
-          timestamp <= now &&
-          now - timestamp <= 15 * 60 * 1000 &&
-          Object.prototype.hasOwnProperty.call(STATUS_LABELS, item.status) &&
-          Object.prototype.hasOwnProperty.call(SERVICE_LABELS, item.service);
-      })
-      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
-  }, [connectivity.observations]);
+  const connectivityObservations = useMemo(() => activeConnectivity.observations
+    .filter((item) => {
+      const timestamp = Date.parse(String(item.observedAt || ''));
+      return Number.isFinite(timestamp) &&
+        timestamp <= nowMs &&
+        nowMs - timestamp <= 15 * 60 * 1000 &&
+        Object.prototype.hasOwnProperty.call(STATUS_LABELS, item.status) &&
+        Object.prototype.hasOwnProperty.call(SERVICE_LABELS, item.service);
+    })
+    .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt)),
+  [activeConnectivity.observations, nowMs]);
 
   const exportCount = recentReports.length + connectivityObservations.length;
   const latestRows = recentReports.slice(0, 8);
   const hasSharedBackend = apiMode === 'shared';
 
   function handleExport() {
-    const csv = buildOperationsCsv(recentReports, connectivityObservations);
+    // Re-apply both time gates at the export boundary, not only at render time.
+    const exportReports = selectRecentReports(reports, Date.now(), windowHours);
+    const exportConnectivity = activeConnectivity.observations.filter((item) => {
+      const timestamp = Date.parse(String(item.observedAt || ''));
+      return Number.isFinite(timestamp) &&
+        timestamp <= Date.now() &&
+        Date.now() - timestamp <= 15 * 60 * 1000 &&
+        Object.prototype.hasOwnProperty.call(STATUS_LABELS, item.status) &&
+        Object.prototype.hasOwnProperty.call(SERVICE_LABELS, item.service);
+    });
+    const csv = buildOperationsCsv(exportReports, exportConnectivity, Date.now());
     exportFile(csv);
   }
 
@@ -264,23 +302,23 @@ export default function CampusOperationsBrief({
             <span className="campus-ops-freshness">15-minute feed</span>
           </div>
 
-          {connectivity.state === 'loading' && (
+          {activeConnectivity.state === 'loading' && (
             <p className="campus-ops-empty">Checking the restricted device feed…</p>
           )}
-          {connectivity.state === 'unavailable' && (
-            <p className="campus-ops-empty" role="status">{connectivity.message}</p>
+          {activeConnectivity.state === 'unavailable' && (
+            <p className="campus-ops-empty" role="status">{activeConnectivity.message}</p>
           )}
-          {connectivity.state === 'disabled' && (
+          {activeConnectivity.state === 'disabled' && (
             <p className="campus-ops-empty" role="status">
-              {connectivity.message || 'Automated connectivity observations are not enabled for this area.'}
+              {activeConnectivity.message || 'Automated connectivity observations are not enabled for this area.'}
             </p>
           )}
-          {connectivity.state === 'ready' && connectivityObservations.length === 0 && (
+          {activeConnectivity.state === 'ready' && connectivityObservations.length === 0 && (
             <p className="campus-ops-empty">
               No device observations are currently fresh for this area.
             </p>
           )}
-          {connectivity.state === 'ready' && connectivityObservations.length > 0 && (
+          {activeConnectivity.state === 'ready' && connectivityObservations.length > 0 && (
             <div className="campus-ops-device-list">
               {connectivityObservations.map((item) => (
                 <article className="campus-ops-device-row" key={item.service}>
