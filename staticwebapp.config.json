@@ -3,11 +3,30 @@
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)"
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
   },
   "platform": {
     "apiRuntime": "node:22"
   },
+  "routes": [
+    {
+      "route": "/api/health",
+      "allowedRoles": [
+        "anonymous"
+      ]
+    },
+    {
+      "route": "/api/*",
+      "allowedRoles": [
+        "authenticated"
+      ]
+    },
+    {
+      "route": "/.auth/login/github",
+      "statusCode": 404
+    }
+  ],
   "navigationFallback": {
     "rewrite": "/index.html"
   }

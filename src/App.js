@@ -131,6 +131,7 @@ function ServiceIcon({ service }) {
 }
 
 function App() {
+  const [authStatus, setAuthStatus] = useState('checking');
   const [theme, setTheme] = useState(() => {
     try {
       const saved = window.localStorage.getItem('fallback-atlas-theme');
@@ -186,6 +187,17 @@ function App() {
   const [includeCoordinates, setIncludeCoordinates] = useState(false);
   const [formError, setFormError] = useState('');
   const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/.auth/me', { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (!cancelled) setAuthStatus(payload && payload.clientPrincipal && payload.clientPrincipal.identityProvider === 'aad' ? 'authenticated' : 'anonymous');
+      })
+      .catch(() => { if (!cancelled) setAuthStatus('anonymous'); });
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -586,6 +598,11 @@ function App() {
           <a href="#how-it-works">Our approach</a>
         </nav>
         <div className="topbar-actions">
+          <a className="button button-dark" href={authStatus === 'authenticated'
+            ? '/.auth/logout?post_logout_redirect_uri=%2F'
+            : '/.auth/login/aad?post_login_redirect_uri=%2F'}>
+            {authStatus === 'authenticated' ? 'Sign out' : 'Sign in with Microsoft'}
+          </a>
           <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Switch to day view' : 'Switch to night view'} title={theme === 'dark' ? 'Switch to day view' : 'Switch to night view'}>
             <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span><span>{theme === 'dark' ? 'Day view' : 'Night view'}</span>
           </button>
