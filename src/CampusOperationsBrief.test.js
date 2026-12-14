@@ -58,7 +58,9 @@ test('shows status and service breakdown from shared campus reports', async () =
       apiMode="shared"
     />
   );
-  await act(async () => { await Promise.resolve(); });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 
   expect(metricValue(container, 'Community reports')).toBe('2');
   expect(metricValue(container, 'Degraded / down signals')).toBe('2');
@@ -99,6 +101,9 @@ test('changes the time window without treating missing reports as a healthy stat
       apiMode="shared"
     />
   );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 
   expect(metricValue(container, 'Community reports')).toBe('1');
   fireEvent.click(container.querySelector('.campus-ops-range button:nth-child(2)'));
@@ -107,5 +112,8 @@ test('changes the time window without treating missing reports as a healthy stat
   const empty = render(
     <CampusOperationsBrief area="Empty campus" reports={[]} apiMode="shared" />
   );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   expect(empty.container.textContent).toContain('Absence of reports does not mean the service is working');
 });
