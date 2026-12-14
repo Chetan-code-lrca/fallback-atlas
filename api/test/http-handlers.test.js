@@ -202,6 +202,30 @@ function enableConnectivityPilot() {
 }
 
 
+test('health initialization failure returns bounded diagnostics', async () => {
+  state.createTableErrors.Reports = true;
+  const result = await invoke('health', 'GET', 'health?diagnostics=1');
+  assert.equal(result.status, 503);
+  assert.equal(result.jsonBody.mode, 'unavailable');
+  assert.equal(result.jsonBody.sharedReportsConfigured, false);
+  assert.match(result.jsonBody.message, /not reachable/i);
+});
+
+test('health reports shared mode when the Reports table is reachable', async () => {
+  const result = await invoke('health', 'GET', 'health');
+  assert.equal(result.status, 200);
+  assert.equal(result.jsonBody.mode, 'shared');
+  assert.equal(result.jsonBody.sharedReportsConfigured, true);
+});
+
+test('health reports local mode when shared storage is not configured', async () => {
+  delete process.env.REPORTS_STORAGE_CONNECTION_STRING;
+  const result = await invoke('health', 'GET', 'health');
+  assert.equal(result.status, 200);
+  assert.equal(result.jsonBody.mode, 'local');
+  assert.equal(result.jsonBody.sharedReportsConfigured, false);
+});
+
 test('shared API routes reject unauthenticated requests', async () => {
   const result = await invoke('reports', 'GET', 'reports?area=Udaipur', undefined, false, { principal: null });
   assert.equal(result.status, 401);
@@ -239,30 +263,6 @@ test('another tenant records are not returned by reports queries', async () => {
   const result = await invoke('reports', 'GET', 'reports?area=Udaipur');
   assert.equal(result.status, 200);
   assert.deepEqual(result.jsonBody.reports, []);
-});
-
-test('health initialization failure returns bounded diagnostics', async () => {
-  state.createTableErrors.Reports = true;
-  const result = await invoke('health', 'GET', 'health?diagnostics=1');
-  assert.equal(result.status, 503);
-  assert.equal(result.jsonBody.mode, 'unavailable');
-  assert.equal(result.jsonBody.sharedReportsConfigured, false);
-  assert.match(result.jsonBody.message, /not reachable/i);
-});
-
-test('health reports shared mode when the Reports table is reachable', async () => {
-  const result = await invoke('health', 'GET', 'health');
-  assert.equal(result.status, 200);
-  assert.equal(result.jsonBody.mode, 'shared');
-  assert.equal(result.jsonBody.sharedReportsConfigured, true);
-});
-
-test('health reports local mode when shared storage is not configured', async () => {
-  delete process.env.REPORTS_STORAGE_CONNECTION_STRING;
-  const result = await invoke('health', 'GET', 'health');
-  assert.equal(result.status, 200);
-  assert.equal(result.jsonBody.mode, 'local');
-  assert.equal(result.jsonBody.sharedReportsConfigured, false);
 });
 
 test('reports POST stores a valid report and GET returns it', async () => {
