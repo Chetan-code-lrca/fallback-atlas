@@ -3,7 +3,6 @@ import './App.css';
 import InteractiveMap from './InteractiveMap';
 import { geocodeLocation } from './geocoding';
 import WifiScanPanel from './WifiScanPanel';
-import ConnectivityStatusPanel from './ConnectivityStatusPanel';
 import CampusOperationsBrief from './CampusOperationsBrief';
 
 const demoReports = [
@@ -636,7 +635,6 @@ function App() {
           onObservationsChange={handleWifiObservationsChange}
         />
 
-        <ConnectivityStatusPanel area={area} refreshToken={reportRefreshToken} />
         <CampusOperationsBrief
           area={area}
           radiusKm={radiusKm}
