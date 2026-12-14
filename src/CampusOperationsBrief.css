@@ -367,3 +367,31 @@ html[data-theme="dark"] .campus-ops-status-down {
   .campus-ops-metric { min-height: 92px; padding: 12px; }
   .campus-ops-metric > strong { font-size: 24px; }
 }
+
+.campus-ops-service-mix {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.campus-ops-service-mix > .section-kicker { margin-bottom: 8px; }
+.campus-ops-service-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.campus-ops-service-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--canvas);
+  font-size: 9px;
+}
+.campus-ops-service-row strong {
+  color: var(--ink);
+  font-size: 10px;
+}
