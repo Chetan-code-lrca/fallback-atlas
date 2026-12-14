@@ -33,6 +33,19 @@ The live prototype has been checked at desktop and mobile-sized viewports. Durab
 
 For a presentation walkthrough, setup steps and privacy disclosures, see the [demo guide](docs/DEMO_GUIDE.md).
 
+## Campus Operations Brief
+
+The campus-oriented read-only view turns recent shared reports into an evidence brief for facilities and IT teams:
+
+- Select a 24-hour, 7-day, or 30-day reporting window.
+- Review counts by status and service, distinct area labels, and the latest observation time.
+- Inspect the restricted Android connectivity snapshot when ingestion is enabled for the exact area.
+- Export structured CSV for offline review. Free-text notes and coordinates are excluded.
+
+The brief is deliberately conservative: community reports are unverified, the Android feed is one latest observation per area/transport (not a network-wide measurement), and the view is **not a private staff portal**. The current backend endpoints are anonymous. Do not collect operational campus data until API-enforced authentication, campus isolation, abuse controls, moderation, and physical retention/deletion are implemented and tested.
+
+See [Campus Connectivity Pilot](docs/CAMPUS_PILOT.md) for the buyer workflow, staged rollout, commercial scope, and production acceptance gates.
+
 ## Architecture
 
 The frontend and HTTP API are deployed together on Azure Static Web Apps. The optional backend stores community reports and device-observed Wi-Fi metadata in separate Azure Table Storage tables.
