@@ -32,18 +32,12 @@ function StatusTag({ status }) {
   );
 }
 
-function exportFile(content, area) {
+function exportFile(content) {
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement('a');
-  const safeArea = String(area || 'campus')
-    .normalize('NFKD')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .toLowerCase()
-    .slice(0, 48) || 'campus';
   link.href = objectUrl;
-  link.download = 'fallback-atlas-' + safeArea + '-operations-brief-' +
+  link.download = 'fallback-atlas-campus-operations-brief-' +
     new Date().toISOString().slice(0, 10) + '.csv';
   document.body.appendChild(link);
   link.click();
@@ -157,7 +151,7 @@ export default function CampusOperationsBrief({
 
   function handleExport() {
     const csv = buildOperationsCsv(recentReports, connectivityObservations);
-    exportFile(csv, area);
+    exportFile(csv);
   }
 
   return (
