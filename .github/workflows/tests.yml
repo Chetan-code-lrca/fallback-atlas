@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: fallback-atlas-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -65,6 +65,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Deploy Azure Static Web App
+        id: deploy
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_AMBITIOUS_SMOKE_035C3F900 }}
@@ -73,3 +74,21 @@ jobs:
           app_location: /
           api_location: api
           output_location: build
+
+      - name: Smoke test deployed site and API health
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.static_web_app_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SITE_URL"
+          curl --fail --silent --show-error "$SITE_URL/" --output /dev/null
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error "$SITE_URL/api/health" --output /tmp/fallback-atlas-health.json; then
+              node -e "const h = require('/tmp/fallback-atlas-health.json'); if (!['shared', 'local'].includes(h.mode)) process.exit(1)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The deployed API health endpoint did not become ready." >&2
+          exit 1
