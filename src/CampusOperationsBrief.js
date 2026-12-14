@@ -178,17 +178,18 @@ export default function CampusOperationsBrief({
   const hasSharedBackend = apiMode === 'shared';
 
   function handleExport() {
-    // Re-apply both time gates at the export boundary, not only at render time.
-    const exportReports = selectRecentReports(reports, Date.now(), windowHours);
+    // Re-apply both time gates at one timestamp, not only at render time.
+    const exportNow = Date.now();
+    const exportReports = selectRecentReports(reports, exportNow, windowHours);
     const exportConnectivity = activeConnectivity.observations.filter((item) => {
       const timestamp = Date.parse(String(item.observedAt || ''));
       return Number.isFinite(timestamp) &&
-        timestamp <= Date.now() &&
-        Date.now() - timestamp <= 15 * 60 * 1000 &&
+        timestamp <= exportNow &&
+        exportNow - timestamp <= 15 * 60 * 1000 &&
         Object.prototype.hasOwnProperty.call(STATUS_LABELS, item.status) &&
         Object.prototype.hasOwnProperty.call(SERVICE_LABELS, item.service);
     });
-    const csv = buildOperationsCsv(exportReports, exportConnectivity, Date.now());
+    const csv = buildOperationsCsv(exportReports, exportConnectivity, exportNow);
     exportFile(csv);
   }
 
