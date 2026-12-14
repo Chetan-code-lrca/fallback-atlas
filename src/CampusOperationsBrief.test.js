@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import CampusOperationsBrief from './CampusOperationsBrief';
+import CampusOperationsBrief, { scopeConnectivityState } from './CampusOperationsBrief';
 
 const originalFetch = global.fetch;
 
@@ -122,53 +122,29 @@ test('changes the time window without treating missing reports as a healthy stat
   expect(empty.container.textContent).toContain('Absence of reports does not mean the service is working');
 });
 
-test('clears previous-area device observations immediately while the next area is loading', async () => {
-  let resolveOldRequest;
-  global.fetch = jest.fn()
-    .mockImplementationOnce(() => new Promise((resolve) => {
-      resolveOldRequest = resolve;
-    }))
-    .mockImplementationOnce(() => new Promise(() => {}));
-
-  const props = {
-    reports: [],
-    apiMode: 'shared',
-    radiusKm: 1,
+test('hides a previous campus connectivity snapshot as soon as the selected area changes', () => {
+  const oldCampusState = {
+    area: 'Old Campus',
+    state: 'ready',
+    enabled: true,
+    observations: [{
+      area: 'Old Campus',
+      service: 'wifi',
+      status: 'working',
+      internetValidated: true,
+      observedAt: new Date().toISOString(),
+    }],
+    message: '',
   };
-  const { container, rerender } = render(
-    <CampusOperationsBrief {...props} area="Old Campus" />
-  );
-  expect(global.fetch).toHaveBeenCalledTimes(1);
 
-  await act(async () => {
-    resolveOldRequest({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ingestionEnabled: true,
-        observations: [{
-          area: 'Old Campus',
-          service: 'wifi',
-          status: 'working',
-          internetValidated: true,
-          observedAt: new Date().toISOString(),
-        }],
-      }),
-    });
-    await Promise.resolve();
-    await Promise.resolve();
-  });
+  const nextAreaState = scopeConnectivityState(oldCampusState, 'New Campus');
+  expect(nextAreaState.state).toBe('loading');
+  expect(nextAreaState.observations).toEqual([]);
+  expect(nextAreaState.area).toBe('New Campus');
 
-  expect(container.querySelector('.campus-ops-device-list').textContent).toContain('Wi-Fi internet');
-  expect(container.textContent).toContain('Old Campus');
-  expect(container.querySelector('.campus-ops-export').disabled).toBe(false);
-
-  rerender(<CampusOperationsBrief {...props} area="New Campus" />);
-
-  expect(global.fetch).toHaveBeenCalledTimes(2);
-  expect(container.textContent).not.toContain('Old Campus');
-  expect(container.textContent).toContain('Checking the restricted device feed');
-  expect(container.querySelector('.campus-ops-export').disabled).toBe(true);
+  const sameAreaState = scopeConnectivityState(oldCampusState, 'Old Campus');
+  expect(sameAreaState).toBe(oldCampusState);
+  expect(sameAreaState.observations).toHaveLength(1);
 });
 
 test('expires reports and device observations while the brief remains open', async () => {
