@@ -65,6 +65,9 @@ test('shows status and service breakdown from shared campus reports', async () =
   expect(metricValue(container, 'Community reports')).toBe('2');
   expect(metricValue(container, 'Degraded / down signals')).toBe('2');
   expect(metricValue(container, 'Areas represented')).toBe('2');
+  expect(container.querySelector('.campus-ops-status-breakdown').textContent).toContain('Working');
+  expect(container.querySelector('.campus-ops-status-breakdown').textContent).toContain('Degraded');
+  expect(container.querySelector('.campus-ops-status-breakdown').textContent).toContain('Down');
   expect(container.querySelector('.campus-ops-service-list').textContent).toContain('Mobile data');
   expect(container.querySelector('.campus-ops-service-list').textContent).toContain('Power');
   expect(container.querySelector('.campus-ops-area-list').textContent).toContain('Academic Block');
