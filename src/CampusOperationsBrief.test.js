@@ -19,6 +19,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   global.fetch = originalFetch;
+  jest.useRealTimers();
 });
 
 function metricValue(container, label) {
@@ -119,4 +120,96 @@ test('changes the time window without treating missing reports as a healthy stat
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(empty.container.textContent).toContain('Absence of reports does not mean the service is working');
+});
+
+test('clears previous-area device observations immediately while the next area is loading', async () => {
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ingestionEnabled: true,
+        observations: [{
+          area: 'Old Campus',
+          service: 'wifi',
+          status: 'working',
+          internetValidated: true,
+          observedAt: new Date().toISOString(),
+        }],
+      }),
+    })
+    .mockImplementationOnce(() => new Promise(() => {}));
+
+  const props = {
+    reports: [],
+    apiMode: 'shared',
+    radiusKm: 1,
+  };
+  const { container, rerender } = render(
+    <CampusOperationsBrief {...props} area="Old Campus" />
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(container.textContent).toContain('Old Campus');
+  expect(container.querySelector('.campus-ops-export').disabled).toBe(false);
+
+  rerender(<CampusOperationsBrief {...props} area="New Campus" />);
+
+  expect(container.textContent).not.toContain('Old Campus');
+  expect(container.textContent).toContain('Checking the restricted device feed');
+  expect(container.querySelector('.campus-ops-export').disabled).toBe(true);
+});
+
+test('expires reports and device observations while the brief remains open', async () => {
+  jest.useFakeTimers();
+  const startedAt = Date.now();
+  const reports = [{
+    id: 'expires-with-window',
+    area: 'Library',
+    service: 'Power',
+    status: 'down',
+    observedAt: new Date(startedAt - (24 * 60 - 1) * 60 * 1000).toISOString(),
+    shared: true,
+    demo: false,
+  }];
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      ingestionEnabled: true,
+      observations: [{
+        area: 'Example campus',
+        service: 'wifi',
+        status: 'working',
+        internetValidated: true,
+        observedAt: new Date(startedAt - 14 * 60 * 1000).toISOString(),
+      }],
+    }),
+  });
+
+  const { container } = render(
+    <CampusOperationsBrief
+      area="Example campus"
+      reports={reports}
+      apiMode="shared"
+    />
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  expect(metricValue(container, 'Community reports')).toBe('1');
+  expect(container.textContent).toContain('Wi-Fi internet');
+  expect(container.querySelector('.campus-ops-export').disabled).toBe(false);
+
+  await act(async () => {
+    jest.advanceTimersByTime(2 * 60 * 1000);
+  });
+
+  expect(metricValue(container, 'Community reports')).toBe('0');
+  expect(container.textContent).not.toContain('Wi-Fi internet');
+  expect(container.querySelector('.campus-ops-export').disabled).toBe(true);
 });
