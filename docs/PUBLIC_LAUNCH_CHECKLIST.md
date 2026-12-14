@@ -2,9 +2,9 @@
 
 ## Current release position
 
-Fallback Atlas is a prototype suitable for local demonstrations and a carefully controlled pilot. It is **not ready for unrestricted public shared reporting**.
+Fallback Atlas now includes Microsoft Entra sign-in, API-side campus membership checks, tenant partitions, tenant-wide quotas and a physical-retention workflow. It remains **not ready for unrestricted public shared reporting** until external Azure/GitHub configuration, moderation, concurrency-safe quotas, monitoring and backup/restore evidence are in place.
 
-The API routes for reports and Wi-Fi scans are anonymous. When `REPORTS_STORAGE_CONNECTION_STRING` is configured on the Static Web App, anyone who can reach the public site can attempt to submit shared data. The per-area thresholds are pilot safeguards, not access control.
+The Static Web Apps edge requires `authenticated` for `/api/*`; the API also checks the platform principal and server-side `CAMPUS_MEMBERSHIP_JSON` allowlist. Signing in alone grants no campus access. Tenant IDs are resolved only from server-side configuration.
 
 For a public demonstration that does not need shared records, leave `REPORTS_STORAGE_CONNECTION_STRING` unset. The health route reports local mode and shared writes return `storage_not_configured`; outage reports can remain in each browser's local queue. Do not describe local queue entries as shared reports.
 
@@ -15,22 +15,21 @@ A separate staging URL is not private by itself. Before putting shared storage b
 ### Report visibility and storage
 
 - `GET /api/reports` queries the rolling 30-day `createdAt` window and returns at most 250 recent report rows after area/radius and optional service filtering.
-- There is no scheduled report cleanup, automatic table deletion or report deletion endpoint.
-- A report outside the feed window is not returned by that query, but its entity may still exist in Azure Table Storage.
+- An OIDC-enabled cleanup workflow deletes reports older than 30 days. It is not operational until Azure OIDC/RBAC and GitHub environment settings are configured and verified.
 
 ### Wi-Fi visibility and storage
 
 - `GET /api/wifi-scans` queries a rolling 15-minute `createdAt` window, reads at most 1,000 rows, then filters observations by `observedAt` and the requested 1–5 km radius.
-- Old observations disappear from the nearby feed but are not physically deleted from the `WifiScans` table by the current application.
+- A cleanup workflow deletes Wi-Fi rows older than 15 minutes; physical deletion may lag the cutoff because GitHub scheduled jobs can be delayed.
 - Wi-Fi records contain SSIDs, signal metadata, timestamps and approximate coordinates. They can identify nearby networks even though the scanners are designed not to send BSSIDs/MAC addresses, passwords or device IDs.
 
 ### Abuse protection
 
-- All API routes use anonymous access.
-- Reports are limited to 30 submissions per normalized area per rolling 10-minute window.
-- Wi-Fi scan submissions are limited to 250 observation rows per normalized area per rolling 10-minute window; each request can contain up to 40 observations.
-- Area labels are user-controlled, so changing the label can create another counter key and bypass an area-specific limit.
-- Each limit is a read/count followed by a write. Concurrent requests can race and exceed the intended threshold.
+- Shared API routes require Microsoft Entra authentication and explicit campus membership; health remains public.
+- Reports are limited to 30 submissions per tenant per rolling 10-minute window.
+- Wi-Fi scan writes are limited to 250 observation rows per tenant per rolling 10-minute window.
+- Changing area labels does not bypass tenant-wide counters.
+- Counters still use query-then-write and can race under concurrent requests.
 - There is no account-based quota, reliable global per-IP limiter, reputation system, CAPTCHA, moderation queue, or report takedown workflow.
 
 ## Recommended rollout phases
@@ -77,9 +76,9 @@ Do not enable unrestricted shared writes until all required items are checked:
 - [ ] Rate limits cannot be bypassed by changing area labels and remain effective under concurrent requests.
 - [ ] Request size and observation-count limits are enforced at the API boundary.
 - [ ] Physical deletion is implemented, monitored and tested against the published retention policy.
-- [ ] Moderation, abuse reporting and data takedown procedures are operational.
+- [ ] Moderation, abuse reporting and campus-admin data takedown are operational.
 - [ ] Privacy and consent disclosures explain SSID, approximate location, notes, visibility and deletion.
-- [ ] Monitoring, storage-growth alerts, cost alerts, backup and recovery have been tested.
+- [ ] Monitoring, storage-growth alerts, cost alerts, backup and recovery have been configured and tested.
 - [ ] A security review and limited-beta exercise have been completed.
 
 ## Operational decision

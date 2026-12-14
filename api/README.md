@@ -1,6 +1,6 @@
 # Fallback Atlas HTTP API
 
-This directory contains the Node.js 22 Azure Functions v4 HTTP API deployed as the managed API for the Azure Static Web App. Routes are anonymous because this prototype is designed for a small pilot. Do not treat the current controls as sufficient for an unrestricted public launch.
+This directory contains the Node.js 22 Azure Functions v4 HTTP API deployed as the managed API for the Azure Static Web App. The Azure Static Web Apps edge requires the `authenticated` role for `/api/*`; the Functions API validates `x-ms-client-principal` and a server-side `CAMPUS_MEMBERSHIP_JSON` allowlist. Shared data is partitioned by the tenant resolved from that allowlist.
 
 ## Routes
 
@@ -14,7 +14,26 @@ This directory contains the Node.js 22 Azure Functions v4 HTTP API deployed as t
 | GET /api/connectivity-observations | Reads recent Android connectivity status for an allowlisted area | Yes, once the pilot is enabled |
 | POST /api/connectivity-observations | Upserts the latest Wi-Fi/mobile-data internet status | Yes, restricted pilot only |
 
-All routes accept and return JSON. The API does not provide user authentication. Data submitted to shared endpoints is visible to website users according to the corresponding feed filters.
+All routes accept and return JSON. `/api/health` is public and reveals only service mode. `/api/session` and shared-data routes require a Microsoft Entra identity mapped to a campus. Records are queried only within the mapped tenant partition.
+
+## Authentication and campus membership
+
+The Static Web Apps route configuration requires `authenticated` for `/api/*`, except the public health endpoint. The API independently validates the platform-injected `x-ms-client-principal` and checks `CAMPUS_MEMBERSHIP_JSON`. Client-supplied tenant IDs and roles are never trusted.
+
+Set `CAMPUS_MEMBERSHIP_JSON` as a server-side application setting:
+
+```json
+[
+  {
+    "identityProvider": "aad",
+    "userId": "STATIC_WEB_APPS_USER_ID",
+    "tenantId": "spsu",
+    "roles": ["campus-member", "campus-admin"]
+  }
+]
+```
+
+After sign-in, copy `clientPrincipal.userId` and `clientPrincipal.identityProvider` from `/.auth/me`. Roles are `campus-member`, `campus-scanner`, and `campus-admin`. Missing or malformed configuration fails closed; unlisted accounts receive HTTP 403. Legacy global storage partitions are not returned by the tenant-scoped API.
 
 ## Environment variables
 
@@ -166,7 +185,7 @@ Fields:
 - observedAt: optional parseable timestamp; defaults to server time and cannot be more than five minutes in the future or older than 30 days.
 - latitude and longitude: optional pair of numeric coordinates within valid geographic ranges. The web form includes them only after explicit user opt-in and rounds them to three decimal places before sending.
 
-Success returns HTTP 201 with mode=shared and the stored report. The current pilot threshold is 30 reports per normalized area in a rolling 10-minute window. This is not a global abuse limit; area labels are user-controlled and concurrent submissions may race.
+Success returns HTTP 201 with mode=shared and the stored report. The quota is 30 reports per campus in a rolling 10-minute window. Changing area labels no longer bypasses it, but the query-then-write counter can be exceeded by concurrent requests; use an atomic distributed limiter before broad public traffic.
 
 ### GET /api/wifi-scans
 

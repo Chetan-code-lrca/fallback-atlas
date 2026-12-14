@@ -1,6 +1,6 @@
 # Security Policy
 
-Fallback Atlas is a prototype community-reporting application. It includes anonymous HTTP endpoints hosted by Azure Static Web Apps managed Functions and optional Azure Table Storage. The public endpoints are intended for a small pilot, not an unrestricted high-traffic production service.
+Fallback Atlas is a prototype community-reporting application. It uses Azure Static Web Apps Microsoft Entra sign-in, API-side campus membership checks and tenant-partitioned Azure Table Storage. `/api/health` is public; shared-data routes require authentication. This is a restricted pilot foundation, not an unrestricted high-traffic production service.
 
 ## Reporting a vulnerability
 
@@ -23,13 +23,15 @@ Security-relevant areas include:
 - Abuse of anonymous `/api/reports` and `/api/wifi-scans` endpoints, including rate-limit bypass and resource exhaustion.
 - Abuse or spoofing of the restricted `/api/connectivity-observations` pilot endpoint, including area allowlist bypass, concurrent update races and status manipulation.
 - Unsafe handling or rendering of community notes, SSIDs, area labels, and geocoding responses.
+- Incorrect parsing or authorization of the Static Web Apps principal header, membership configuration or tenant partition keys.
+- Failure or excessive delay of scheduled physical retention cleanup.
 - Unintended disclosure of SSIDs, approximate coordinates, observation timestamps, or other submitted information.
 - Dependency, build workflow, Android companion, and Windows scanner vulnerabilities.
 - Accidental collection or publication of device identifiers, access-point MAC addresses, passwords, or precise home locations.
 
 ## Data and testing precautions
 
-Community outage reports are public community observations, not official utility telemetry. Shared Wi-Fi observations include network names (SSIDs), signal metadata, timestamps, and approximate coordinates and may be visible in the nearby feed for up to 15 minutes. The API uses anonymous access and its current abuse controls are limited; changing area labels may bypass per-area thresholds.
+Community outage reports are public community observations, not official utility telemetry. Shared Wi-Fi observations include network names (SSIDs), signal metadata, timestamps, and approximate coordinates and may be visible in the nearby feed for up to 15 minutes. Shared API routes require an authenticated principal explicitly mapped in `CAMPUS_MEMBERSHIP_JSON`. Tenant-wide quotas cannot be bypassed by changing area labels, although query-then-write counters are not concurrency-safe.
 
 The Android connectivity endpoint is disabled by default. When enabled, it accepts anonymous status submissions only for explicitly allowlisted area labels and overwrites at most one row per area and connection type. This limits storage growth but does not authenticate the Android client or prevent a malicious party from spoofing status for an allowed area. Keep it restricted to known testers; do not treat the area allowlist as authentication.
 
